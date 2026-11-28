@@ -5,6 +5,13 @@ change ships as a release**. (This line used to promise a release twice a week; 
 written on 2026-07-28 and carried no tag until 2026-08-04, so the promise was replaced with a rule
 tied to the work.) Format: what shipped, in plain words.
 
+## v0.5.2 - 2026-11-28
+
+- **A skipped demo scenario no longer rounds up to "ALL SCENARIOS PASS".** The demo counted a
+  skipped scenario as a pass. It now says so plainly when something was skipped.
+- README: the living failure-mode catalog is now fourteen entries (A-N); the setup protocol for AI
+  agents was fixed after an independent review.
+
 ## v0.5.1 - 2026-11-14
 
 - **`sync_monitor.py`: a health floor and a loud "daemon unreachable".** The monitor used to judge
