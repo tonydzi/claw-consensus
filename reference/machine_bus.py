@@ -91,11 +91,24 @@ def _my_entry():
             return v
     return {}
 
+def _canonical_me():
+    """Registry spelling of ME when present (case-insensitive); else ME as typed.
+
+    Send-side _resolve_stream writes direct mail to inbox-<registry-key>__. A receiver
+    whose MACHINE_KEY only differs in case must subscribe to that same spelling, or
+    read/robot-scan miss messages that exited 0 on the sender.
+    """
+    machines = _registry().get("machines", {}) or {}
+    for k in machines:
+        if k.lower() == ME.lower():
+            return k
+    return ME
+
 def _my_caps():
     return [str(c).lower() for c in _my_entry().get("capabilities", [])]
 
 def _subscribed_streams():
-    streams = [ME, "ALL"] + [f"cap-{c}" for c in _my_caps()]
+    streams = [_canonical_me(), "ALL"] + [f"cap-{c}" for c in _my_caps()]
     seen, out = set(), []
     for s in streams:
         if s not in seen:
@@ -146,13 +159,17 @@ def _new_text(stream, reader, advance):
 def read(peek=False):
     _ensure()
     any_new = False
+    me_stream = _canonical_me()
     for stream in _subscribed_streams():
         txt = _new_text(stream, ME, advance=not peek)
         if txt:
             any_new = True
-            if stream == ME:       label = "DIRECT"
-            elif stream == "ALL":  label = "BROADCAST"
-            else:                  label = "CAP " + stream[4:]
+            if stream.lower() == me_stream.lower():
+                label = "DIRECT"
+            elif stream == "ALL":
+                label = "BROADCAST"
+            else:
+                label = "CAP " + stream[4:]
             print(f"=== INBOX for {ME} [{label} / {stream}]: NEW ===")
             print(txt)
             print("=== end ===")
@@ -165,6 +182,10 @@ def read(peek=False):
     else:
         print(f"(no new messages for {ME})")
 
+class UnknownMachine(LookupError):
+    """Direct target is not in machines.json while the registry is non-empty."""
+
+
 def _resolve_stream(target):
     t = target.strip()
     if t.lower() == "all":
@@ -174,6 +195,19 @@ def _resolve_stream(target):
         who = [k for k, v in _registry().get("machines", {}).items()
                if cap in [str(c).lower() for c in v.get("capabilities", [])]]
         return f"cap-{cap}", f"capability '{cap}' -> picked up by: {', '.join(who) if who else '(WARNING: no machine has this capability)'}"
+    # Direct machine target: when the registry is non-empty, require a known key
+    # (case-insensitive) and use the registry's spelling so wrong case cannot open
+    # a second mailbox that no reader subscribes to. Unknown name -> raise (caller
+    # exits non-zero). Empty/missing registry keeps the typed name (bootstrap).
+    machines = _registry().get("machines", {}) or {}
+    if machines:
+        for k in machines:
+            if k.lower() == t.lower():
+                return k, f"direct -> {k}"
+        known = ", ".join(sorted(machines))
+        raise UnknownMachine(
+            f"WARNING: '{t}' is not in machines.json (known: {known})"
+        )
     return t, f"direct -> {t}"
 
 # ---- Layer-3 self-heal: AUTO-FAILOVER to the chat rail (rail 2) when a peer is unreachable over file sync ----
@@ -225,18 +259,21 @@ def _should_failover(stream):
             return conns is None or not conns.get(dev, False)
     return False                                         # target not in registry -> no failover
 
-def _failover_to_chat(target, text, mid):
+def _failover_to_chat(stream, text, mid):
     """Best-effort mirror of ONE message to the chat rail, carrying the SAME #mid so receivers de-dup
-    across channels. Never raises. Skips giants (>4096 chars) -> those stay on the file rail only."""
+    across channels. Never raises. Skips giants (>4096 chars) -> those stay on the file rail only.
+    `stream` is the already-resolved mailbox name from send() (ALL / cap-* / registry key)."""
     if os.environ.get("BUS_AUTOFAILOVER", "1") == "0":
         return
     cmd = _rail2_cmd()
     if not cmd:
         return
     try:
-        if not _should_failover(_resolve_stream(target)[0]):
+        # Do not re-run _resolve_stream: stream may be "cap-gpu", which is not a machine
+        # key and would raise UnknownMachine after the send-side resolve.
+        if not _should_failover(stream):
             return
-        wire = f"\U0001F916 [{ME} -> {target}] {text.strip()} #{mid}"
+        wire = f"\U0001F916 [{ME} -> {stream}] {text.strip()} #{mid}"
         if len(wire) > 4096:
             print("  (auto-failover skipped: >4096 chars -> file rail only, the giant-message path)")
             return
@@ -248,18 +285,22 @@ def _failover_to_chat(target, text, mid):
 
 def send(target, text):
     _ensure()
-    stream, note = _resolve_stream(target)
+    try:
+        stream, note = _resolve_stream(target)
+    except UnknownMachine as e:
+        print(str(e))
+        sys.exit(1)
     ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     # content-UUID for cross-channel idempotency: if this same message is ALSO mirrored to the
     # chat rail, set env BUS_MSG_ID so both carry one id -> the receiver de-dups on it.
     mid = os.environ.get("BUS_MSG_ID") or os.urandom(4).hex()
-    block = f"\n## MSG from {ME} -> {target}  ({ts})  #{mid}\n{text.rstrip()}\n"
+    block = f"\n## MSG from {ME} -> {stream}  ({ts})  #{mid}\n{text.rstrip()}\n"
     # single-writer: append to MY own per-sender file, never the shared one -> no sync conflicts
     with open(_src_file(stream, ME), "a", encoding="utf-8") as fh:
         fh.write(block)
     print(f"sent: {note}  (inbox-{stream}__from-{ME}.md)")
     # Layer-3 self-heal: if the addressee is unreachable over file sync right now, ALSO push to the chat rail.
-    _failover_to_chat(target, text, mid)
+    _failover_to_chat(stream, text, mid)
 
 def lst():
     _ensure()
@@ -273,15 +314,21 @@ def lst():
     if not streams:
         print("(no streams yet)"); return
     subs = set(_subscribed_streams())
+    me_stream = _canonical_me()
     for stream in sorted(streams):
-        # machine inbox -> show OWNER's state (markers sync); shared stream -> show MY state
-        reader = ME if (stream == "ALL" or stream.startswith("cap-")) else stream
+        # machine inbox -> show OWNER's state (markers sync); shared stream -> show MY state.
+        # Own direct stream markers are written under ME (MACHINE_KEY spelling), which may
+        # differ in case from the registry key used as the stream name.
+        if stream == "ALL" or stream.startswith("cap-") or stream.lower() == me_stream.lower():
+            reader = ME
+        else:
+            reader = stream
         new = any(os.path.getsize(p) > _offset(reader, stream, src)
                   for src, p in _stream_sources(stream))
         state = "NEW" if new else "read"
         tags = []
-        if stream.lower() == ME.lower(): tags.append("me")
-        elif stream in subs:             tags.append("sub")
+        if stream.lower() == me_stream.lower(): tags.append("me")
+        elif stream in subs:                    tags.append("sub")
         tag = ("  <-- " + ",".join(tags)) if tags else ""
         print(f"  inbox-{stream}: {state}{tag}")
 
@@ -297,7 +344,11 @@ def grant(target, scope, quote):
     authorized it in chat; quote their words VERBATIM. The receiver executes the SCOPED action
     without re-asking, then FYI-acks."""
     _ensure()
-    stream, _ = _resolve_stream(target)
+    try:
+        stream, _ = _resolve_stream(target)
+    except UnknownMachine as e:
+        print(str(e))
+        sys.exit(1)
     ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     block = (
         f"\n## AUTHORIZATION from OWNER  (relayed by {ME}, {ts})\n"

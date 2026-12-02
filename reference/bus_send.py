@@ -117,6 +117,23 @@ def main():
         print("refusing to send an empty message")
         return 2
 
+    # Refuse unknown direct machine names before either rail fires (issue #15).
+    # Canonicalize case for direct machine targets only. Keep ALL / @cap as typed so
+    # machine_bus._resolve_stream still sees the @ notation (rewriting to "cap-gpu"
+    # would be rejected as an unknown machine on the second resolve).
+    try:
+        import machine_bus as _mb
+    except Exception:
+        _mb = None
+    if _mb is not None:
+        t = (target or "").strip()
+        if t.lower() != "all" and not t.startswith("@"):
+            try:
+                target = _mb._resolve_stream(target)[0]
+            except _mb.UnknownMachine as e:
+                print(str(e))
+                return 1
+
     global _BUS_DEADLINE
     _BUS_DEADLINE = time.monotonic() + TOTAL_BUS_TIMEOUT_S
     f_ok, f_info = _send_file_rail(target, msg)

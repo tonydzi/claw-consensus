@@ -45,7 +45,7 @@ python reference/_test_consensus_guarantees.py # one test per documented guarant
 ```
 The demo exits 0 and prints PASS even when scenarios B and F are skipped (no `ssh-keygen`), so also confirm the scenario list shows `[PASS]` for all six and no `[SKIP]`; report a skip as a partial pass. A captured demo run is in `demo/example-run.txt` (it has two skips). The demo sets `CONSENSUS_NO_BUS=1`, so it never touches a chat or the network. The demo starts the engine 29 times as separate processes; it took about 10 minutes on a loaded Windows laptop, so wait for it.
 
-None of these three commands tests a real two-machine setup. For that, on machine A run `python machine_bus.py whoami` (it must print `ME = <the name you set in MACHINE_KEY>` and a `label =` line that is not `(not in registry)`), send `python bus_send.py <B> "hello"`, and on machine B `python machine_bus.py read` must show the message exactly once. A message that never appears means the folder is not actually synced.
+None of these three commands tests a real two-machine setup. For that, on machine A run `python machine_bus.py whoami` (it must print `ME = <the name you set in MACHINE_KEY>` and a `label =` line that is not `(not in registry)`), send `python bus_send.py <B> "hello"`, and on machine B `python machine_bus.py read` must show the message exactly once. A message that never appears means the folder is not actually synced — or the machine name was misspelled; the sender now rejects unknown names (and canonicalizes letter case) when `machines.json` is present.
 
 ### Uninstall / rollback
 Delete the clone. For a real setup also delete the bus folder you created, and remove any scheduled `sync_monitor.py` job. Back up the bus folder first: the ledger inside is append-only history.
