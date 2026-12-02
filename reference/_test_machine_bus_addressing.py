@@ -140,6 +140,48 @@ class ResolveStreamAddressing(unittest.TestCase):
         # no TASK:/AUTHORIZATION in this message; just prove scan sees the stream file
         self.assertEqual(scan.returncode, 0, scan.stdout + scan.stderr)
 
+    def test_receiver_keeps_reading_the_legacy_typed_stream(self):
+        # P2: mail queued in inbox-<MACHINE_KEY as typed>__ (old senders) must still be read.
+        legacy = os.path.join(self.bus, "inbox-laptop-1__from-HUB-1.md")
+        with open(legacy, "w", encoding="utf-8") as fh:
+            fh.write("\n## MSG from HUB-1 -> laptop-1  (t)  #m1\nlegacy spelling mail\n")
+        who = _run_bus(self.bus, "laptop-1", ["whoami"])
+        self.assertIn("LAPTOP-1", who.stdout)
+        self.assertIn("laptop-1", who.stdout.split("subscribed streams =")[1])
+        read1 = _run_bus(self.bus, "laptop-1", ["read"])
+        self.assertIn("legacy spelling mail", read1.stdout)
+        read2 = _run_bus(self.bus, "laptop-1", ["read"])
+        self.assertNotIn("legacy spelling mail", read2.stdout)
+
+    def test_list_on_another_machine_sees_wrong_case_receiver_as_read(self):
+        # P2: markers and the remote `list` lookup must use the same reader name.
+        r = _run_bus(self.bus, "HUB-1", ["send", "laptop-1", "list marker check"])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        before = _run_bus(self.bus, "HUB-1", ["list"])
+        self.assertIn("inbox-LAPTOP-1: NEW", before.stdout)
+        _run_bus(self.bus, "laptop-1", ["read"])
+        after = _run_bus(self.bus, "HUB-1", ["list"])
+        self.assertIn("inbox-LAPTOP-1: read", after.stdout)
+
+    def test_stalled_registry_does_not_block_the_send(self):
+        # P1: a registry read that never returns must not hold the send before the rails run.
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("needs a FIFO")
+        os.remove(os.path.join(self.bus, "machines.json"))
+        os.mkfifo(os.path.join(self.bus, "machines.json"))
+        env = os.environ.copy()
+        env["MACHINE_BUS_DIR"] = self.bus
+        env["MACHINE_KEY"] = "HUB-1"
+        env.pop("BUS_RAIL2_CMD", None)
+        code = ("import sys; sys.path.insert(0, %r); import bus_send; bus_send.PREFLIGHT_TIMEOUT_S = 2; "
+                "bus_send._send_file_rail = lambda t, m: (True, 'stub'); "
+                "bus_send._send_chat_rail = lambda t, m: (None, 'stub'); "
+                "sys.argv = ['bus_send.py', 'LAPTOP-1', 'hi']; sys.exit(bus_send.main())" % SCRIPTS)
+        p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("did not finish", p.stdout)
+        self.assertIn("DUAL-SEND", p.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

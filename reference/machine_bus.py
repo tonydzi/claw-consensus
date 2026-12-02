@@ -108,7 +108,9 @@ def _my_caps():
     return [str(c).lower() for c in _my_entry().get("capabilities", [])]
 
 def _subscribed_streams():
-    streams = [_canonical_me(), "ALL"] + [f"cap-{c}" for c in _my_caps()]
+    # ME as typed stays subscribed next to the registry spelling: before canonicalization a sender (or an
+    # old-version sender during a rolling update) could write inbox-<ME>__ and its queued mail must not vanish.
+    streams = [_canonical_me(), ME, "ALL"] + [f"cap-{c}" for c in _my_caps()]
     seen, out = set(), []
     for s in streams:
         if s not in seen:
@@ -117,6 +119,9 @@ def _subscribed_streams():
 
 def _offset(reader, stream, src=""):
     m = _marker(reader, stream, src)
+    if not os.path.exists(m) and reader != ME and reader.lower() == stream.lower():
+        # an own direct stream is tracked under its stream name; older markers used ME's spelling
+        m = _marker(ME, stream, src) if os.path.exists(_marker(ME, stream, src)) else m
     if os.path.exists(m):
         try: return int(open(m).read().strip() or "0")
         except: return 0
@@ -161,7 +166,9 @@ def read(peek=False):
     any_new = False
     me_stream = _canonical_me()
     for stream in _subscribed_streams():
-        txt = _new_text(stream, ME, advance=not peek)
+        # An own direct stream is tracked under its own name, so `list` on another machine finds the same marker.
+        reader = stream if stream.lower() == me_stream.lower() else ME
+        txt = _new_text(stream, reader, advance=not peek)
         if txt:
             any_new = True
             if stream.lower() == me_stream.lower():
@@ -317,9 +324,8 @@ def lst():
     me_stream = _canonical_me()
     for stream in sorted(streams):
         # machine inbox -> show OWNER's state (markers sync); shared stream -> show MY state.
-        # Own direct stream markers are written under ME (MACHINE_KEY spelling), which may
-        # differ in case from the registry key used as the stream name.
-        if stream == "ALL" or stream.startswith("cap-") or stream.lower() == me_stream.lower():
+        # Direct streams are tracked under the stream name (see read()); only shared streams use ME.
+        if stream == "ALL" or stream.startswith("cap-"):
             reader = ME
         else:
             reader = stream
