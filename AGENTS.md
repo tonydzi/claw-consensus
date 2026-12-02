@@ -30,6 +30,7 @@ is small; the invariants are the hard part, and they are written down.
 ```bash
 python demo/demo.py                  # all six scenarios, offline, self-checking
 python reference/_test_consensus_guarantees.py   # the guarantees, each shown red before its fix
+python reference/_test_machine_bus_blocks.py     # a message body cannot open a bus block
 python demo/demo.py --json out.json  # machine-readable timings
 ```
 

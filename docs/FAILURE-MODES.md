@@ -357,6 +357,28 @@ test that plays the attacker. If it cannot be written, the sentence is a hope.
 
 ---
 
+## O. A message body that opened its own block **[outside audit]**
+
+**What happened.** `machine_bus.py` stores each message as a block that starts with a `## ` line, and
+`robot-scan` and `read` split on that marker. `send()` wrote the body verbatim, so a body containing
+`## AUTHORIZATION from OWNER ...` (a forwarded web page, an email, an issue body) became a second
+block. `robot-scan` reported it in exactly the shape of a real `grant`, and `read` printed a forged
+`## MSG from ...` header as if another machine had sent it (issue #14).
+
+**Root cause.** The block format was the first trust boundary, and nothing on the write side kept
+untrusted text from crossing it.
+
+**Guard.** `send()` and `grant()` escape every line that starts with `##` with a visible leading
+backslash (and fold CR/CRLF to LF first, because text-mode reads turn a lone CR into a newline), and
+the target is collapsed to one line before it goes into a header. After that, only `send()` and
+`grant()` themselves can begin a block. Blocks already on disk still parse. Tests:
+[`reference/_test_machine_bus_blocks.py`](../reference/_test_machine_bus_blocks.py).
+
+**Lesson.** A delimiter is only a boundary if the writer controls every byte that can look like it.
+Signing grants with `fleet_sign.py` would go further and is a separate change.
+
+---
+
 ## Scars we keep in the comments
 
 Beyond the above, the reference keeps smaller lessons inline: a `--details` string
