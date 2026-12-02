@@ -163,6 +163,33 @@ class ResolveStreamAddressing(unittest.TestCase):
         after = _run_bus(self.bus, "HUB-1", ["list"])
         self.assertIn("inbox-LAPTOP-1: read", after.stdout)
 
+    def test_case_insensitive_bus_scans_one_mailbox_once(self):
+        # P1: typed and registry spellings are one mailbox on a case-insensitive FS; no duplicate task ids,
+        # and an id marked done before the upgrade (typed spelling) stays done.
+        env = os.environ.copy()
+        env["MACHINE_BUS_DIR"] = self.bus
+        env["MACHINE_KEY"] = "laptop-1"
+        env.pop("BUS_RAIL2_CMD", None)
+        with open(os.path.join(self.bus, "inbox-LAPTOP-1__from-HUB-1.md"), "w", encoding="utf-8") as fh:
+            fh.write("\n## MSG from HUB-1 (t)  #m1\nTASK: one\n")
+        code = ("import sys, hashlib; sys.path.insert(0, %r); import machine_bus as m; "
+                "m._bus_case_insensitive = lambda: True; "
+                "assert m._subscribed_streams()[:2] == ['LAPTOP-1', 'ALL'], m._subscribed_streams(); "
+                "m.robot_scan()" % SCRIPTS)
+        p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(p.stdout.count("--- TASK id="), 1, p.stdout)
+        tid = p.stdout.split("id=")[1].split()[0]
+        # mark the typed-spelling id done (pre-upgrade) and expect no resurfacing
+        import hashlib
+        raw = open(os.path.join(self.bus, "inbox-LAPTOP-1__from-HUB-1.md"), encoding="utf-8").read()
+        chunk = [c.strip() for c in raw.split("\n## ") if c.strip()][0]
+        old = hashlib.md5(("laptop-1|HUB-1|" + chunk).encode("utf-8")).hexdigest()[:12]
+        with open(os.path.join(self.bus, ".robot-done-laptop-1.log"), "w", encoding="utf-8") as fh:
+            fh.write(old + "\n")
+        p2 = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env)
+        self.assertNotIn("--- TASK", p2.stdout, p2.stdout)
+
     def test_stalled_registry_does_not_block_the_send(self):
         # P1: a registry read that never returns must not hold the send before the rails run.
         if not hasattr(os, "mkfifo"):

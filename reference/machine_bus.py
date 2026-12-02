@@ -107,14 +107,32 @@ def _canonical_me():
 def _my_caps():
     return [str(c).lower() for c in _my_entry().get("capabilities", [])]
 
+def _bus_case_insensitive():
+    """True when BUS maps names that differ only in case to one file (macOS/Windows defaults)."""
+    import tempfile
+    try:
+        fd, p = tempfile.mkstemp(prefix=".CaseProbe-", dir=BUS)
+        os.close(fd)
+        try:
+            d, b = os.path.split(p)
+            return os.path.exists(os.path.join(d, b.swapcase()))
+        finally:
+            os.remove(p)
+    except OSError:
+        return False
+
 def _subscribed_streams():
     # ME as typed stays subscribed next to the registry spelling: before canonicalization a sender (or an
     # old-version sender during a rolling update) could write inbox-<ME>__ and its queued mail must not vanish.
     streams = [_canonical_me(), ME, "ALL"] + [f"cap-{c}" for c in _my_caps()]
+    # On a case-insensitive bus the typed and registry spellings are one mailbox: keep a single subscription
+    # so robot_scan does not list one message twice.
+    fold = _bus_case_insensitive()
     seen, out = set(), []
     for s in streams:
-        if s not in seen:
-            seen.add(s); out.append(s)
+        k = s.lower() if fold else s
+        if k not in seen:
+            seen.add(k); out.append(s)
     return out
 
 def _offset(reader, stream, src=""):
@@ -396,6 +414,9 @@ def robot_scan():
                 if not (is_task or is_auth): continue
                 tid = hashlib.md5((stream + "|" + src + "|" + chunk).encode("utf-8")).hexdigest()[:12]
                 if tid in done: continue
+                if stream != ME and stream.lower() == ME.lower():
+                    # IDs handed out before canonicalization hashed the typed spelling; keep them done
+                    if hashlib.md5((ME + "|" + src + "|" + chunk).encode("utf-8")).hexdigest()[:12] in done: continue
                 pending.append((tid, "AUTHORIZATION" if is_auth else "TASK", stream, header, body))
     if not pending:
         print("(no pending tasks/authorizations)"); return
