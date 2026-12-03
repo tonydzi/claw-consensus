@@ -72,9 +72,17 @@ def _stream_sources(stream):
     if os.path.exists(legacy):
         out.append(("", legacy))
     prefix = f"inbox-{stream}__from-"
-    for f in sorted(glob.glob(os.path.join(BUS, f"{prefix}*.md"))):
-        sender = os.path.basename(f)[len(prefix):-3]
-        out.append((sender, f))
+    if _bus_case_insensitive():
+        # glob matches case-sensitively even where the filesystem does not, so files written under another
+        # spelling of the stream (e.g. a typed MACHINE_KEY) would be missed once the aliases are folded.
+        names = []
+        try: names = [n for n in os.listdir(BUS) if n.lower().startswith(prefix.lower()) and n.endswith(".md")]
+        except OSError: pass
+        found = [(n[len(prefix):-3], os.path.join(BUS, n)) for n in sorted(names)]
+    else:
+        found = [(os.path.basename(f)[len(prefix):-3], f)
+                 for f in sorted(glob.glob(os.path.join(BUS, f"{prefix}*.md")))]
+    out.extend(found)
     return out
 
 def _registry():

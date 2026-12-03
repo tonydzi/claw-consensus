@@ -18,6 +18,13 @@ def _write_registry(bus, machines):
         json.dump({"machines": machines}, fh)
 
 
+def _fs_case_insensitive(directory):
+    """True when names that differ only in case map to one file in this directory."""
+    with tempfile.NamedTemporaryFile(prefix=".CaseProbe-", dir=directory) as fh:
+        d, b = os.path.split(fh.name)
+        return os.path.exists(os.path.join(d, b.swapcase()))
+
+
 def _run_bus(bus, machine_key, args, check=False):
     env = os.environ.copy()
     env["MACHINE_BUS_DIR"] = bus
@@ -147,7 +154,12 @@ class ResolveStreamAddressing(unittest.TestCase):
             fh.write("\n## MSG from HUB-1 -> laptop-1  (t)  #m1\nlegacy spelling mail\n")
         who = _run_bus(self.bus, "laptop-1", ["whoami"])
         self.assertIn("LAPTOP-1", who.stdout)
-        self.assertIn("laptop-1", who.stdout.split("subscribed streams =")[1])
+        subscribed = who.stdout.split("subscribed streams =")[1]
+        if _fs_case_insensitive(self.bus):
+            # one mailbox under both spellings: a single subscription, so nothing is delivered twice
+            self.assertIn("LAPTOP-1", subscribed)
+        else:
+            self.assertIn("laptop-1", subscribed)
         read1 = _run_bus(self.bus, "laptop-1", ["read"])
         self.assertIn("legacy spelling mail", read1.stdout)
         read2 = _run_bus(self.bus, "laptop-1", ["read"])
@@ -189,6 +201,24 @@ class ResolveStreamAddressing(unittest.TestCase):
             fh.write(old + "\n")
         p2 = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env)
         self.assertNotIn("--- TASK", p2.stdout, p2.stdout)
+
+    def test_case_insensitive_bus_finds_mail_under_the_typed_filename(self):
+        # P1: with the aliases folded to the registry spelling, a file queued under the typed spelling
+        # (inbox-laptop-1__from-*) must still be found even though glob matches case-sensitively.
+        env = os.environ.copy()
+        env["MACHINE_BUS_DIR"] = self.bus
+        env["MACHINE_KEY"] = "laptop-1"
+        env.pop("BUS_RAIL2_CMD", None)
+        with open(os.path.join(self.bus, "inbox-laptop-1__from-HUB-1.md"), "w", encoding="utf-8") as fh:
+            fh.write("\n## MSG from HUB-1 (t)  #m1\nTASK: queued before the upgrade\n")
+        code = ("import sys; sys.path.insert(0, %r); import machine_bus as m; "
+                "m._bus_case_insensitive = lambda: True; "
+                "assert m._subscribed_streams()[:2] == ['LAPTOP-1', 'ALL'], m._subscribed_streams(); "
+                "assert [s for s, _ in m._stream_sources('LAPTOP-1')] == ['HUB-1'], m._stream_sources('LAPTOP-1'); "
+                "m.robot_scan()" % SCRIPTS)
+        p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(p.stdout.count("--- TASK id="), 1, p.stdout)
 
     def test_stalled_registry_does_not_block_the_send(self):
         # P1: a registry read that never returns must not hold the send before the rails run.
