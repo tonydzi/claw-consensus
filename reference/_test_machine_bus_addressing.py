@@ -240,5 +240,22 @@ class ResolveStreamAddressing(unittest.TestCase):
         self.assertIn("DUAL-SEND", p.stdout)
 
 
+    def test_case_probe_touches_the_synced_bus_once_per_process(self):
+        # The bus is a synced folder: every probe is a create and a delete event on every machine.
+        env = os.environ.copy()
+        env["MACHINE_BUS_DIR"] = self.bus
+        env["MACHINE_KEY"] = "laptop-1"
+        env.pop("BUS_RAIL2_CMD", None)
+        with open(os.path.join(self.bus, "inbox-LAPTOP-1__from-HUB-1.md"), "w", encoding="utf-8") as fh:
+            fh.write("\n## MSG from HUB-1 -> LAPTOP-1  (t)  #m1\nhello\n")
+        code = ("import sys, tempfile; sys.path.insert(0, %r); import machine_bus as m; "
+                "calls = []; real = tempfile.mkstemp; "
+                "tempfile.mkstemp = lambda *a, **k: (calls.append(1), real(*a, **k))[1]; "
+                "m.read(peek=True); m.read(peek=True); m.lst(); "
+                "print('PROBES=%%d' %% len(calls))" % SCRIPTS)
+        p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("PROBES=1", p.stdout)
+
 if __name__ == "__main__":
     unittest.main()

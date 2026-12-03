@@ -115,8 +115,15 @@ def _canonical_me():
 def _my_caps():
     return [str(c).lower() for c in _my_entry().get("capabilities", [])]
 
+_CASE_PROBE = {}  # BUS path -> bool; the bus is a synced folder, so probe it once per process, not per call
+
 def _bus_case_insensitive():
     """True when BUS maps names that differ only in case to one file (macOS/Windows defaults)."""
+    if BUS not in _CASE_PROBE:
+        _CASE_PROBE[BUS] = _probe_case_insensitive()
+    return _CASE_PROBE[BUS]
+
+def _probe_case_insensitive():
     import tempfile
     try:
         fd, p = tempfile.mkstemp(prefix=".CaseProbe-", dir=BUS)
@@ -316,6 +323,18 @@ def _failover_to_chat(stream, text, mid):
     except Exception as e:
         print(f"  (auto-failover error, ignored: {e})")
 
+def _defang(text):
+    """Neutralise block markers in user-supplied text. A block starts at a line beginning with `## `
+    (see robot_scan), so a body must never be able to contain one: escape any line starting with
+    `##` with a visible leading backslash. CR / CRLF are folded to LF first because text-mode reads
+    turn a lone CR into a newline. Text without such a line is returned unchanged."""
+    lines = str(text).replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    return "\n".join("\\" + l if l.startswith("##") else l for l in lines)
+
+def _one_line(s):
+    """A header field (the target) is a single line: it can never carry a newline into the header."""
+    return " ".join(str(s).split())
+
 def send(target, text):
     _ensure()
     try:
@@ -327,7 +346,7 @@ def send(target, text):
     # content-UUID for cross-channel idempotency: if this same message is ALSO mirrored to the
     # chat rail, set env BUS_MSG_ID so both carry one id -> the receiver de-dups on it.
     mid = os.environ.get("BUS_MSG_ID") or os.urandom(4).hex()
-    block = f"\n## MSG from {ME} -> {stream}  ({ts})  #{mid}\n{text.rstrip()}\n"
+    block = f"\n## MSG from {ME} -> {_one_line(stream)}  ({ts})  #{mid}\n{_defang(text).rstrip()}\n"
     # single-writer: append to MY own per-sender file, never the shared one -> no sync conflicts
     with open(_src_file(stream, ME), "a", encoding="utf-8") as fh:
         fh.write(block)
@@ -382,6 +401,7 @@ def grant(target, scope, quote):
         print(str(e))
         sys.exit(1)
     ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    scope, quote = _defang(scope), _defang(quote)
     block = (
         f"\n## AUTHORIZATION from OWNER  (relayed by {ME}, {ts})\n"
         f"SCOPE (this specific action ONLY): {scope}\n"
