@@ -911,6 +911,58 @@ class ReviewFindings_Signatures(Base):
         self.assertNotIn("ACCEPT #", p.stdout)
 
 
+class F_LeaderWarning(Base):
+    """A missing consensus.json or a leader that matches no machine must say so (issue #16)."""
+
+    def machines(self, *names):
+        with open(os.path.join(self.bus.root, "machines.json"), "w", encoding="utf-8") as fh:
+            json.dump({"machines": {n: {} for n in names}}, fh)
+
+    def test_missing_config_warns_on_propose(self):   # red on main
+        os.remove(os.path.join(self.bus.dd, "consensus.json"))
+        p = self.bus.run(LAPTOP, "propose", "adopt rule X", "--tier", "0")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("consensus.json", p.stderr)
+        self.assertIn("HUB-1", p.stderr)
+
+    def test_leader_case_mismatch_names_both_spellings(self):   # red on main
+        self.bus.config(leader="hub-1")
+        self.machines(HUB, LAPTOP)
+        for verb in (("propose", "adopt rule X"), ("tick",), ("list",)):
+            p = self.bus.run(HUB, *verb)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertIn("'hub-1'", p.stderr, verb)
+            self.assertIn("'HUB-1'", p.stderr, verb)
+
+    def test_unknown_leader_warns(self):   # red on main
+        self.bus.config(leader="NOPE")
+        self.machines(HUB, LAPTOP)
+        self.assertIn("'NOPE'", self.bus.run(HUB, "list").stderr)
+
+    def test_correct_config_is_silent(self):
+        self.machines(HUB, LAPTOP)
+        for verb in (("propose", "adopt rule X"), ("tick",), ("list",)):
+            self.assertEqual(self.bus.run(HUB, *verb).stderr, "", verb)
+
+    def test_misnamed_leader_still_is_not_the_leader(self):
+        self.bus.config(leader="hub-1")
+        pid = self.bus.propose(LAPTOP, "switch embeddings backend")
+        self.assertEqual(self.bus.run(HUB, "commit", pid).returncode, 1)
+
+    def test_tier0_non_leader_timeout_says_why(self):   # red on main
+        self.bus.config(leader="hub-1")
+        pid = self.bus.propose(HUB, "rename the dashboard tile")
+        self.bus.rewrite(HUB, lambda ev: dict(ev, ts="2000-01-01T00:00:00.000000Z"))
+        p = self.bus.run(HUB, "tick")
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn("not the leader", p.stdout)
+        self.assertNotIn("only Tier-0 auto-resolves", p.stdout)
+        esc = [e for e in self.bus.events() if e["type"] == "ESCALATE"]
+        self.assertEqual(len(esc), 1)
+        self.assertIn("not the leader", esc[0]["text"])
+        self.assertNotIn("tier>0", esc[0]["text"])
+
+
 class TestBusSendTotalBudget(unittest.TestCase):
     """bus_send.py: the whole send has ONE finite budget, per-call caps no longer stack."""
 

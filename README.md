@@ -34,7 +34,7 @@ For a real two-machine setup (from the Quick start in the Details section):
 - `MACHINE_BUS_DIR`: a subfolder of the synced folder, same on both machines (the human gives the path).
 - `MACHINE_KEY`: the name of this machine.
 - `BUS_RAIL2_CMD`: optional command that takes one text argument and posts it to a chat the human reads.
-- `<bus>/machines.json` from the example in `docs/BUS.md`, and `<bus>/_decisions/consensus.json` naming the leader machine, for example `{"leader": "HUB-1"}` (keys `leader`, `round_cap`, `timeout_min`; if the file is missing the leader defaults to the name `HUB-1`, so a setup without that machine name silently has no usable leader). Set `MACHINE_BUS_DIR` and `MACHINE_KEY` as environment variables on both machines before running any script (bash: `export MACHINE_KEY=LAPTOP-1`; PowerShell: `$env:MACHINE_KEY = "LAPTOP-1"`).
+- `<bus>/machines.json` from the example in `docs/BUS.md`, and `<bus>/_decisions/consensus.json` naming the leader machine, for example `{"leader": "HUB-1"}` (keys `leader`, `round_cap`, `timeout_min`; if the file is missing the leader defaults to the name `HUB-1`, so a setup without that machine name has no usable leader; `propose`, `tick` and `list` print a warning on stderr when the file is missing or the leader matches no key in `machines.json`, and the match is case-sensitive). Set `MACHINE_BUS_DIR` and `MACHINE_KEY` as environment variables on both machines before running any script (bash: `export MACHINE_KEY=LAPTOP-1`; PowerShell: `$env:MACHINE_KEY = "LAPTOP-1"`).
 - Copy `reference/` to both machines. Send a test message: `python bus_send.py OTHER-MACHINE "hello"`, read it on the other side with `python machine_bus.py read`.
 
 ### Verify

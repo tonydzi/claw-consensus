@@ -157,6 +157,33 @@ def _cfg():
     return c
 
 
+def _leader_check():
+    """One-line warning when no machine can be the leader, else None. Warning only: it never
+    changes who the leader is (matching stays an exact string compare, see docs/PROTOCOL.md)."""
+    if not os.path.exists(os.path.join(_dir(), "consensus.json")):
+        return ("no _decisions/consensus.json: the leader defaults to %r, which may not be a machine "
+                "in this fleet, so Tier-0 timeouts will escalate to the human" % DEFAULTS["leader"])
+    try:
+        with open(os.path.join(BUS, "machines.json"), encoding="utf-8") as fh:
+            names = list((json.load(fh).get("machines") or {}).keys())
+    except Exception:
+        return None
+    leader = _cfg()["leader"]
+    if not names or leader in names:
+        return None
+    close = [n for n in names if n.lower() == str(leader).lower()]
+    if close:
+        return ("leader %r matches no machine exactly (machines.json has %r); the match is case-"
+                "sensitive, so nobody is the leader" % (leader, close[0]))
+    return "leader %r matches no machine in machines.json, so nobody is the leader" % leader
+
+
+def _warn_leader():
+    w = _leader_check()
+    if w:
+        print("   ⚠ %s" % w, file=sys.stderr)
+
+
 def _shard():
     return os.path.join(_dir(), "log-%s.jsonl" % ME)
 
@@ -669,6 +696,7 @@ def cmd_propose(subject, details=None, tier=0, pid=None):
         except Exception:
             d = {"note": details}
     tier = int(tier)
+    _warn_leader()
     hit = _tripwire_hit("%s %s" % (subject, details or ""))
     if hit and tier < 2:
         print("   ⚠️ TIER-TRIPWIRE: matched '%s' -> bumping tier %s->2 (safety gate; tune %s)"
@@ -1052,6 +1080,7 @@ def cmd_status(idfrag):
 
 
 def cmd_list(which="open"):
+    _warn_leader()
     groups = _by_proposal()
     rows = [_state(evs) for evs in groups.values()]
     _print_trust()
@@ -1075,6 +1104,7 @@ def cmd_tick():
     Mutates ONLY the log (append ESCALATE / leader-auto-ACCEPT); never edits user files -- the
     AGENT performs the agreed change when it sees status=agreed/committed."""
     cfg = _cfg()
+    _warn_leader()
     groups = _by_proposal()
     if not groups:
         print("(tick: no proposals)"); return 0
@@ -1147,9 +1177,15 @@ def cmd_tick():
                         ev = _mkevent("ACCEPT", pid, subject=s["subject"], text="leader auto-accept on timeout")
                         _append(ev); _emit(ev, extra="leader tie-break (Tier-0 timeout)")
             else:
-                print("#%s timeout, tier=%s -> escalate (only Tier-0 auto-resolves)" % (pid[:8], s["tier"]))
+                if s["tier"] == 0:
+                    why = "this machine (%s) is not the leader (%s)" % (ME, cfg["leader"])
+                    print("#%s timeout, tier=0, %s -> escalate" % (pid[:8], why))
+                    etext = "timeout, tier=0, %s" % why
+                else:
+                    print("#%s timeout, tier=%s -> escalate (only Tier-0 auto-resolves)" % (pid[:8], s["tier"]))
+                    etext = "timeout, tier>0 needs a human"
                 if not os.environ.get("CONSENSUS_DRY"):
-                    ev = _mkevent("ESCALATE", pid, subject=s["subject"], text="timeout, tier>0 needs a human")
+                    ev = _mkevent("ESCALATE", pid, subject=s["subject"], text=etext)
                     _append(ev); _emit(ev, extra="❓ approval token = yes / NO = no", alert_human=True)
             acted += 1; continue
         print("#%s [%s] waiting (rounds=%s, %s)" % (
