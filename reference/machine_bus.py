@@ -80,8 +80,12 @@ def _stream_sources(stream):
         except OSError: pass
         found = [(n[len(prefix):-3], os.path.join(BUS, n)) for n in sorted(names)]
     else:
-        found = [(os.path.basename(f)[len(prefix):-3], f)
-                 for f in sorted(glob.glob(os.path.join(BUS, f"{prefix}*.md")))]
+        # Exact-case filter: glob.glob folds case through fnmatch on Windows even on a case-sensitive bus
+        # directory, which would hand every retained spelling the same per-sender files twice.
+        names = []
+        try: names = [n for n in os.listdir(BUS) if n.startswith(prefix) and n.endswith(".md")]
+        except OSError: pass
+        found = [(n[len(prefix):-3], os.path.join(BUS, n)) for n in sorted(names)]
     out.extend(found)
     return out
 

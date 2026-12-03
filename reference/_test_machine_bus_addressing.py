@@ -283,6 +283,26 @@ class ResolveStreamAddressing(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual(p.stdout.count("--- TASK id="), 1, p.stdout)
 
+    def test_exact_case_source_discovery_does_not_follow_the_platform_glob(self):
+        # On Windows glob.glob folds case even on a case-sensitive bus directory; both retained spellings
+        # (typed and registry) would then select the same file and print each message twice.
+        env = os.environ.copy()
+        env["MACHINE_BUS_DIR"] = self.bus
+        env["MACHINE_KEY"] = "laptop-1"
+        env.pop("BUS_RAIL2_CMD", None)
+        with open(os.path.join(self.bus, "inbox-LAPTOP-1__from-HUB-1.md"), "w", encoding="utf-8") as fh:
+            fh.write("\n## MSG from HUB-1 (t)  #m1\nTASK: queued once\n")
+        os.remove(os.path.join(self.bus, "machines.json"))
+        code = ("import sys, glob, fnmatch, os; sys.path.insert(0, %r); import machine_bus as m; "
+                "m._bus_case_insensitive = lambda: False; "
+                "d = os.path.dirname(os.path.join(m.BUS, 'x')); "
+                "glob.glob = lambda pat: [os.path.join(d, n) for n in os.listdir(d) "
+                "if fnmatch.fnmatch(n.lower(), os.path.basename(pat).lower())]; "
+                "m.robot_scan()" % SCRIPTS)
+        p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(p.stdout.count("--- TASK id="), 1, p.stdout)
+
     def test_case_probe_touches_the_synced_bus_once_per_process(self):
         # The bus is a synced folder: every probe is a create and a delete event on every machine.
         env = os.environ.copy()
