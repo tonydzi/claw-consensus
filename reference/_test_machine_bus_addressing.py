@@ -265,6 +265,24 @@ class ResolveStreamAddressing(unittest.TestCase):
         os.remove(os.path.join(self.bus, "machines.json"))
         self.assertNotIn("--- AUTHORIZATION", scan())
 
+    def test_queued_mail_stays_readable_when_the_registry_disappears(self):
+        # On a case-sensitive bus, mail queued under the registry spelling must not vanish from
+        # robot-scan once machines.json is gone and _canonical_me() falls back to the typed key.
+        env = os.environ.copy()
+        env["MACHINE_BUS_DIR"] = self.bus
+        env["MACHINE_KEY"] = "laptop-1"
+        env.pop("BUS_RAIL2_CMD", None)
+        with open(os.path.join(self.bus, "inbox-LAPTOP-1__from-HUB-1.md"), "w", encoding="utf-8") as fh:
+            fh.write("\n## MSG from HUB-1 (t)  #m1\nTASK: queued while the registry existed\n")
+        os.remove(os.path.join(self.bus, "machines.json"))
+        code = ("import sys; sys.path.insert(0, %r); import machine_bus as m; "
+                "m._bus_case_insensitive = lambda: False; "
+                "assert 'LAPTOP-1' in m._subscribed_streams(), m._subscribed_streams(); "
+                "m.robot_scan()" % SCRIPTS)
+        p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(p.stdout.count("--- TASK id="), 1, p.stdout)
+
     def test_case_probe_touches_the_synced_bus_once_per_process(self):
         # The bus is a synced folder: every probe is a create and a delete event on every machine.
         env = os.environ.copy()

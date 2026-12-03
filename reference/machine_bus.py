@@ -136,10 +136,26 @@ def _probe_case_insensitive():
     except OSError:
         return False
 
+def _mailbox_spellings_on_disk():
+    """Spellings of ME's own direct stream that already have mail on the bus (case-insensitive match).
+
+    Queued mail must stay readable when machines.json later disappears or is unreadable and
+    _canonical_me() falls back to ME as typed.
+    """
+    found = set()
+    try: names = os.listdir(BUS)
+    except OSError: return []
+    for n in names:
+        if n.startswith("inbox-") and n.endswith(".md") and "__from-" in n:
+            stream = n[len("inbox-"):-3].split("__from-")[0]
+            if stream.lower() == ME.lower():
+                found.add(stream)
+    return sorted(found)
+
 def _subscribed_streams():
     # ME as typed stays subscribed next to the registry spelling: before canonicalization a sender (or an
     # old-version sender during a rolling update) could write inbox-<ME>__ and its queued mail must not vanish.
-    streams = [_canonical_me(), ME, "ALL"] + [f"cap-{c}" for c in _my_caps()]
+    streams = [_canonical_me(), ME] + _mailbox_spellings_on_disk() + ["ALL"] + [f"cap-{c}" for c in _my_caps()]
     # On a case-insensitive bus the typed and registry spellings are one mailbox: keep a single subscription
     # so robot_scan does not list one message twice.
     fold = _bus_case_insensitive()
