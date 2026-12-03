@@ -246,6 +246,18 @@ def _failover_to_chat(target, text, mid):
     except Exception as e:
         print(f"  (auto-failover error, ignored: {e})")
 
+def _defang(text):
+    """Neutralise block markers in user-supplied text. A block starts at a line beginning with `## `
+    (see robot_scan), so a body must never be able to contain one: escape any line starting with
+    `##` with a visible leading backslash. CR / CRLF are folded to LF first because text-mode reads
+    turn a lone CR into a newline. Text without such a line is returned unchanged."""
+    lines = str(text).replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    return "\n".join("\\" + l if l.startswith("##") else l for l in lines)
+
+def _one_line(s):
+    """A header field (the target) is a single line: it can never carry a newline into the header."""
+    return " ".join(str(s).split())
+
 def send(target, text):
     _ensure()
     stream, note = _resolve_stream(target)
@@ -253,7 +265,7 @@ def send(target, text):
     # content-UUID for cross-channel idempotency: if this same message is ALSO mirrored to the
     # chat rail, set env BUS_MSG_ID so both carry one id -> the receiver de-dups on it.
     mid = os.environ.get("BUS_MSG_ID") or os.urandom(4).hex()
-    block = f"\n## MSG from {ME} -> {target}  ({ts})  #{mid}\n{text.rstrip()}\n"
+    block = f"\n## MSG from {ME} -> {_one_line(target)}  ({ts})  #{mid}\n{_defang(text).rstrip()}\n"
     # single-writer: append to MY own per-sender file, never the shared one -> no sync conflicts
     with open(_src_file(stream, ME), "a", encoding="utf-8") as fh:
         fh.write(block)
@@ -299,6 +311,7 @@ def grant(target, scope, quote):
     _ensure()
     stream, _ = _resolve_stream(target)
     ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    scope, quote = _defang(scope), _defang(quote)
     block = (
         f"\n## AUTHORIZATION from OWNER  (relayed by {ME}, {ts})\n"
         f"SCOPE (this specific action ONLY): {scope}\n"
