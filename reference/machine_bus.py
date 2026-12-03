@@ -440,11 +440,17 @@ def robot_scan():
                 is_task = body.upper().startswith("TASK:")
                 is_auth = header.upper().startswith("AUTHORIZATION FROM OWNER")
                 if not (is_task or is_auth): continue
-                tid = hashlib.md5((stream + "|" + src + "|" + chunk).encode("utf-8")).hexdigest()[:12]
+                # This machine's own mailbox is one identity however its name is spelled (typed
+                # MACHINE_KEY, registry key, or the typed fallback when machines.json is gone),
+                # so hash a case-folded name: an id must not change when the registry does.
+                own = stream.lower() == ME.lower()
+                key = stream.lower() if own else stream
+                tid = hashlib.md5((key + "|" + src + "|" + chunk).encode("utf-8")).hexdigest()[:12]
                 if tid in done: continue
-                if stream != ME and stream.lower() == ME.lower():
-                    # IDs handed out before canonicalization hashed the typed spelling; keep them done
-                    if hashlib.md5((ME + "|" + src + "|" + chunk).encode("utf-8")).hexdigest()[:12] in done: continue
+                if own:
+                    # ids handed out before this hashed the spelling as typed or as registered stay done
+                    if any(hashlib.md5((alt + "|" + src + "|" + chunk).encode("utf-8")).hexdigest()[:12] in done
+                           for alt in {stream, ME} - {key}): continue
                 pending.append((tid, "AUTHORIZATION" if is_auth else "TASK", stream, header, body))
     if not pending:
         print("(no pending tasks/authorizations)"); return

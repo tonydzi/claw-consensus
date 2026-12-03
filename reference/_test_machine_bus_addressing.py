@@ -240,6 +240,31 @@ class ResolveStreamAddressing(unittest.TestCase):
         self.assertIn("DUAL-SEND", p.stdout)
 
 
+    def test_completed_id_survives_the_registry_disappearing(self):
+        # P1: robot-scan ids must not change when machines.json is deleted or unreadable.
+        env = os.environ.copy()
+        env["MACHINE_BUS_DIR"] = self.bus
+        env["MACHINE_KEY"] = "laptop-1"
+        env.pop("BUS_RAIL2_CMD", None)
+        with open(os.path.join(self.bus, "inbox-LAPTOP-1__from-HUB-1.md"), "w", encoding="utf-8") as fh:
+            fh.write("\n## AUTHORIZATION from OWNER  (t)\nSCOPE: x\n")
+        code = ("import sys; sys.path.insert(0, %r); import machine_bus as m; "
+                "m._bus_case_insensitive = lambda: True; m.robot_scan()" % SCRIPTS)
+
+        def scan():
+            p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            return p.stdout
+
+        out = scan()
+        self.assertIn("--- AUTHORIZATION id=", out)
+        tid = out.split("id=")[1].split()[0]
+        done = _run_bus(self.bus, "laptop-1", ["robot-done", tid])
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertNotIn("--- AUTHORIZATION", scan())
+        os.remove(os.path.join(self.bus, "machines.json"))
+        self.assertNotIn("--- AUTHORIZATION", scan())
+
     def test_case_probe_touches_the_synced_bus_once_per_process(self):
         # The bus is a synced folder: every probe is a create and a delete event on every machine.
         env = os.environ.copy()
