@@ -5,6 +5,10 @@ change ships as a release**. (This line used to promise a release twice a week; 
 written on 2026-07-28 and carried no tag until 2026-08-04, so the promise was replaced with a rule
 tied to the work.) Format: what shipped, in plain words.
 
+## Unreleased
+
+- **A message body can no longer open a bus block.** `machine_bus.py` read any line starting with `## ` as a new block, so a body could carry its own `## AUTHORIZATION from OWNER` block that `robot-scan` reported, or a forged `## MSG` header in `read`. `send()` and `grant()` now escape such lines, CR and CRLF included; old mailbox files still parse. Thanks @Beehtrix (#19), who fixed #14.
+
 ## v0.5.2 - 2026-11-28
 
 - **A skipped demo scenario no longer rounds up to "ALL SCENARIOS PASS".** The demo counted a
