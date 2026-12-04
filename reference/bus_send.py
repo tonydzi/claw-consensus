@@ -27,7 +27,7 @@ Usage: python bus_send.py [<target>] "<message>"
 Exit: 0 = both rails OK; 1 = degraded (one rail down, other delivered + signalled); 3 = both down.
 Test hook (non-destructive): env BUS_SEND_FAIL=file|chat forces that rail to fail.
 """
-import os, sys, shlex, subprocess, time
+import os, sys, shlex, subprocess, threading, time
 
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPTS)
@@ -37,6 +37,7 @@ FLAG = os.path.join(SCRIPTS, "_BUS_RAIL_DOWN.flag")
 # with both rails slow could hold its caller for ~300 s. Each call now gets min(its cap, time left).
 TOTAL_BUS_TIMEOUT_S = 210
 _BUS_DEADLINE = None
+PREFLIGHT_TIMEOUT_S = 10   # registry lookup before the rails; counts against the same budget
 
 
 def _remaining(cap):
@@ -117,8 +118,43 @@ def main():
         print("refusing to send an empty message")
         return 2
 
+    # Refuse unknown direct machine names before either rail fires (issue #15).
+    # Canonicalize case for direct machine targets only. Keep ALL / @cap as typed so
+    # machine_bus._resolve_stream still sees the @ notation (rewriting to "cap-gpu"
+    # would be rejected as an unknown machine on the second resolve).
+    try:
+        import machine_bus as _mb
+    except Exception:
+        _mb = None
     global _BUS_DEADLINE
     _BUS_DEADLINE = time.monotonic() + TOTAL_BUS_TIMEOUT_S
+    if _mb is not None:
+        t = (target or "").strip()
+        if t.lower() != "all" and not t.startswith("@"):
+            # The registry read is file I/O on the bus directory, which can stall (network mount). Run it
+            # under the send budget: a stalled lookup is reported and the send goes on, so the rails still
+            # run (and fail loudly on their own) instead of the whole send hanging before either of them.
+            box = {}
+
+            def _lookup():
+                try:
+                    box["stream"] = _mb._resolve_stream(target)[0]
+                except BaseException as e:  # noqa: BLE001 - handed back to the main thread
+                    box["err"] = e
+
+            th = threading.Thread(target=_lookup, daemon=True)
+            th.start()
+            th.join(_remaining(PREFLIGHT_TIMEOUT_S))
+            if th.is_alive():
+                print("WARNING: machines.json lookup did not finish in %ds; sending without validating the "
+                      "target name" % PREFLIGHT_TIMEOUT_S)
+            elif isinstance(box.get("err"), _mb.UnknownMachine):
+                print(str(box["err"]))
+                return 1
+            elif "stream" in box:
+                target = box["stream"]
+            # any other lookup error: leave the target as typed, the file rail reports its own failure
+
     f_ok, f_info = _send_file_rail(target, msg)
     c_ok, c_info = _send_chat_rail(target, msg)
     print("DUAL-SEND -> file:%s(%s)  chat:%s(%s)" % (
