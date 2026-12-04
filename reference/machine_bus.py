@@ -186,9 +186,28 @@ def _offset(reader, stream, src=""):
             except: return 0
     return 0
 
+def _marker_names(stream, src, fpath, reader):
+    """(reader, stream) to name a marker by: the spelling the file has on disk.
+
+    `list` on another machine derives the stream from the file name, so on a mixed-filesystem bus a
+    case-insensitive reader that found inbox-laptop-1__from-HUB-1.md through the registry spelling
+    LAPTOP-1 must still write .read-laptop-1__laptop-1__src-HUB-1, or a case-sensitive peer keeps
+    showing the file as NEW after it was read. Shared streams (ALL, cap-*) keep the reader's own name.
+    """
+    if not src:
+        return reader, stream
+    disk = os.path.basename(fpath)[len("inbox-"):-3].split("__from-")[0]
+    if disk != stream and disk.lower() == stream.lower():
+        return (disk if reader.lower() == stream.lower() else reader), disk
+    return reader, stream
+
 def _new_text_from(stream, src, fpath, reader, advance):
     size = os.path.getsize(fpath)
-    off = _offset(reader, stream, src)
+    mreader, mstream = _marker_names(stream, src, fpath, reader)
+    # A marker an older version wrote under the other spelling is still honoured.
+    if (mreader, mstream) != (reader, stream) and not os.path.exists(_marker(mreader, mstream, src)):
+        mreader, mstream = reader, stream
+    off = _offset(mreader, mstream, src)
     if off > size: off = 0  # file shrank/reset
     if size <= off:
         return None
@@ -203,7 +222,8 @@ def _new_text_from(stream, src, fpath, reader, advance):
         i += 1
     txt = raw[i:].decode("utf-8", errors="replace")
     if advance:
-        open(_marker(reader, stream, src), "w").write(str(size))
+        written_reader, written_stream = _marker_names(stream, src, fpath, reader)
+        open(_marker(written_reader, written_stream, src), "w").write(str(size))
     return txt.strip()
 
 def _new_text(stream, reader, advance):

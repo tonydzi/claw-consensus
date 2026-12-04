@@ -220,6 +220,30 @@ class ResolveStreamAddressing(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual(p.stdout.count("--- TASK id="), 1, p.stdout)
 
+    def test_marker_spelling_matches_what_a_case_sensitive_peer_lists(self):
+        # P2: a case-insensitive receiver finds inbox-laptop-1__from-HUB-1.md through the registry
+        # spelling LAPTOP-1. The marker must carry the on-disk spelling, or a case-sensitive peer's
+        # `list` (which derives the stream from the file name) keeps showing the file as NEW.
+        if _fs_case_insensitive(self.bus):
+            self.skipTest("one spelling per file on a case-insensitive filesystem")
+        with open(os.path.join(self.bus, "inbox-laptop-1__from-HUB-1.md"), "w", encoding="utf-8") as fh:
+            fh.write("\n## MSG from HUB-1 -> laptop-1  (t)  #m1\nlegacy spelling mail\n")
+        env = os.environ.copy()
+        env["MACHINE_BUS_DIR"] = self.bus
+        env.pop("BUS_RAIL2_CMD", None)
+        recv = ("import sys; sys.path.insert(0, %r); import machine_bus as m; "
+                "m._bus_case_insensitive = lambda: True; m.read()" % SCRIPTS)
+        p = subprocess.run([sys.executable, "-c", recv], capture_output=True, text=True,
+                           env=dict(env, MACHINE_KEY="laptop-1"))
+        self.assertIn("legacy spelling mail", p.stdout, p.stdout + p.stderr)
+        self.assertIn(".read-laptop-1__laptop-1__src-HUB-1", os.listdir(self.bus))
+        self.assertNotIn(".read-LAPTOP-1__LAPTOP-1__src-HUB-1", os.listdir(self.bus))
+        after = _run_bus(self.bus, "HUB-1", ["list"])
+        self.assertIn("inbox-laptop-1: read", after.stdout, after.stdout + after.stderr)
+        again = subprocess.run([sys.executable, "-c", recv], capture_output=True, text=True,
+                               env=dict(env, MACHINE_KEY="laptop-1"))
+        self.assertNotIn("legacy spelling mail", again.stdout)
+
     def test_stalled_registry_does_not_block_the_send(self):
         # P1: a registry read that never returns must not hold the send before the rails run.
         if not hasattr(os, "mkfifo"):
