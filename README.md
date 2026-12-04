@@ -62,7 +62,7 @@ Delete the clone. For a real setup also delete the bus folder you created, and r
 
 **Run AI agents on more than one computer and you become the courier: copy-pasting between terminals, chasing silent handoffs, watching machines drift apart.** This repo is the reference implementation we run day-to-day across our own machines: your laptop's agent and your desktop's agent negotiate a decision, commit it, verify each other's work, and only wake you up when money or something irreversible is on the table.
 
-This is the multi-machine coordination layer extracted from a real working system: one engineer and Claude as implementation collaborator running 5 machines (an always-on hub, laptops, family computers) that talk to each other, reach consensus on routine decisions, and self-heal their own sync links. The personal content stays private. The protocol, the discipline, and the reference implementation are here, free.
+This is the multi-machine coordination layer extracted from a real working system: one engineer and Claude as implementation collaborator running five machines when the preprint was measured, June to July 2026 (an always-on hub, laptops, family computers; the fleet has grown since) that talk to each other, reach consensus on routine decisions, and self-heal their own sync links. The personal content stays private. The protocol, the discipline, and the reference implementation are here, free.
 
 Part of the same family as [claude-bible](https://github.com/tonydzi/claude-bible) (the governance codex). The Bible is the law; this repo is the diplomacy.
 
@@ -161,7 +161,7 @@ Maintained like our own system: small commits daily, and **every noticeable chan
 release**. (It used to say "a release twice a week, Mon & Thu" — v0.2.0 was written on 28 July and
 had no tag until 4 August, so the calendar promise was replaced by one tied to the work.)
 
-**Now — [v0.2.1](https://github.com/tonydzi/claw-consensus/releases).** The
+**Now — [v0.5.2](https://github.com/tonydzi/claw-consensus/releases/latest), the latest release.** The
 protocol, the dual-rail bus, ACK discipline, leader/follower canon, self-healing sync, the
 stdlib-only reference implementation, seven guards, and the preprint.
 
@@ -169,8 +169,8 @@ stdlib-only reference implementation, seven guards, and the preprint.
 
 - **A guard for the failure we have not covered yet** — every guard here started as something the
   protocol trusted without checking, and the list is written from incidents, not from imagination.
-- **Numbers from a fleet that is not ours.** All the measurements in here come from six machines we
-  own. That is a reference implementation, not an independent result.
+- **Numbers from a fleet that is not ours.** All the measurements in here come from machines we
+  own (five in the preprint, six for the month after v0.1.0). That is a reference implementation, not an independent result.
 - **Reproduction that does not need our topology** — `demo/` runs, but the interesting failures
   need more than one box.
 
