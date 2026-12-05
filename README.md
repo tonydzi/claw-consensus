@@ -161,7 +161,7 @@ Maintained like our own system: small commits daily, and **every noticeable chan
 release**. (It used to say "a release twice a week, Mon & Thu" — v0.2.0 was written on 28 July and
 had no tag until 4 August, so the calendar promise was replaced by one tied to the work.)
 
-**Now — [v0.5.2](https://github.com/tonydzi/claw-consensus/releases/latest), the latest release.** The
+**Now — [v0.5.3](https://github.com/tonydzi/claw-consensus/releases/latest), the latest release.** The
 protocol, the dual-rail bus, ACK discipline, leader/follower canon, self-healing sync, the
 stdlib-only reference implementation, seven guards, and the preprint.
 

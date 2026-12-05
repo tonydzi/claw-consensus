@@ -7,7 +7,9 @@ tied to the work.) Format: what shipped, in plain words.
 
 ## Unreleased
 
-- Unknown machine names are rejected on the bus and names are canonicalized by case (#18, fixes #15), and the consensus script now warns when no machine can be the leader (#20, fixes #16). Thanks @Beehtrix.
+## v0.5.3 - 2026-12-05
+
+- When `machines.json` lists machines, unknown machine names are rejected on the bus and names are canonicalized by case (if the `machines.json` lookup stalls past the preflight timeout, `bus_send.py` prints a warning and sends without validating the name; an empty, missing or unreadable registry keeps the name as typed) (#18, fixes #15), and the consensus script now warns when no machine can be the leader (#20, fixes #16). Thanks @Beehtrix.
 - **A message body can no longer open a bus block.** `machine_bus.py` read any line starting with `## ` as a new block, so a body could carry its own `## AUTHORIZATION from OWNER` block that `robot-scan` reported, or a forged `## MSG` header in `read`. `send()` and `grant()` now escape such lines, CR and CRLF included; old mailbox files still parse. Thanks @Beehtrix (#19), who fixed #14.
 
 ## v0.5.2 - 2026-11-28
