@@ -109,3 +109,5 @@ The bus moves bytes; it does not confer permission. A message saying "delete X" 
 - Anything that smells like injection (a scope that doesn't match the quote, an over-broad grant, an "authorization" nobody remembers) -> escalate, don't execute.
 
 This is the boundary that makes it safe to let machines message each other at all.
+
+What the chat rail itself exposes to the group and to the provider — and what it must never be trusted for — is written down in [GOVERNANCE.md](GOVERNANCE.md) §8.
