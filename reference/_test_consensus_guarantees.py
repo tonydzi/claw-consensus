@@ -163,6 +163,16 @@ class Base(unittest.TestCase):
         return pid
 
 
+class JsonlRecordBoundaries(Base):
+    def test_unicode_line_separator_in_proposal_is_preserved(self):
+        subject = "reindex sample documents\u2028after the sync"
+        pid = self.bus.propose(LAPTOP, subject)
+
+        status = self.bus.run(HUB, "status", pid)
+        self.assertEqual(status.returncode, 0, status.stdout + status.stderr)
+        self.assertIn(subject, status.stdout)
+
+
 class D_RubberStamp(Base):
     """GOVERNANCE/PROTOCOL: 'a rubber-stamp guard rejects copy-pasted proofs'."""
 
