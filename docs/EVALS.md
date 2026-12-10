@@ -44,6 +44,19 @@ B and F need `ssh-keygen` (OpenSSH); without it they print SKIP with the reason.
 B's signing) were added in v0.5.0, after the numbers below were measured; the timings in this file
 come from the earlier run described below and were not edited.
 
+## Run the split-brain demo in containers
+
+With Docker, Docker Compose, and Python 3 installed on the host, run this from the repository root:
+
+```bash
+bash demo/containers/run.sh
+```
+
+The demo starts two containers with separate named volumes. It copies their ledger shards before
+the simulated partition and when it heals. The engine runs offline and applies no real workload
+changes. The script exits successfully when both actors committed and the merged ledger contains
+an escalation for reconciliation. It removes the demo containers and volumes on exit.
+
 ## The numbers (this machine)
 
 Reference environment: Python 3.12.10, Windows, warm disk cache. **Your numbers
