@@ -322,7 +322,9 @@ def _all_events():
         # Parse PER LINE, not per file -- one corrupt line (partial write, sync-conflict junk)
         # used to silently drop EVERY event after it in that shard.
         try:
-            lines = open(f, encoding="utf-8").read().splitlines()
+            # JSONL records end at file newlines. Unicode line separators may be inside strings.
+            with open(f, encoding="utf-8") as shard:
+                lines = shard.readlines()
         except Exception:
             continue
         for ln in lines:

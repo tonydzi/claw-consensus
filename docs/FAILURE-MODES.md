@@ -379,6 +379,23 @@ Signing grants with `fleet_sign.py` would go further and is a separate change.
 
 ---
 
+## P. Unicode text mistaken for a shard record boundary
+
+**Symptom.** A proposal containing a Unicode line separator was written successfully
+but could not be read back. This was reproduced locally with the reference CLI.
+
+**Root cause.** Python's `splitlines()` treats U+2028 as a line break. JSON permits
+that character inside a string, so one valid JSONL record was split into two
+unparsable fragments.
+
+**Guard.** Read [shards by file line](../reference/consensus.py#L314-L329).
+The regression test writes a proposal through the CLI and checks that its
+original text appears in the reader's status output.
+
+**Lesson.** Use the record format's newline rules when reading a structured file.
+
+---
+
 ## Scars we keep in the comments
 
 Beyond the above, the reference keeps smaller lessons inline: a `--details` string
