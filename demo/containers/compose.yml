@@ -1,0 +1,30 @@
+x-peer: &peer
+  image: "${COMPOSE_PROJECT_NAME}-demo"
+  command: ["sleep", "infinity"]
+  network_mode: none
+  environment: &offline
+    CONSENSUS_NO_BUS: "1"
+    MACHINE_BUS_DIR: /bus
+
+services:
+  hub:
+    <<: *peer
+    build:
+      context: ../..
+      dockerfile: demo/containers/Dockerfile
+    environment:
+      <<: *offline
+      MACHINE_KEY: HUB-1
+    volumes:
+      - hub-ledger:/bus
+  laptop:
+    <<: *peer
+    environment:
+      <<: *offline
+      MACHINE_KEY: LAPTOP-2
+    volumes:
+      - laptop-ledger:/bus
+
+volumes:
+  hub-ledger:
+  laptop-ledger:
