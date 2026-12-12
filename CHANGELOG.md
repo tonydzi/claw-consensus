@@ -7,6 +7,13 @@ tied to the work.) Format: what shipped, in plain words.
 
 ## Unreleased
 
+
+## v0.5.4 - 2026-12-12
+
+- **A ledger record with a Unicode line separator no longer splits in two.** The reader used `splitlines()`, which also breaks on Unicode line separators inside a string, so one record could come back as two broken ones. Records now end only at real newlines, with a regression test in the consensus guarantees suite. Thanks @Pranjal2110 (#24).
+- **A runnable split-brain demo.** `demo/containers/` reproduces split-brain with separate container ledgers; run `demo/containers/run.sh`. Thanks @Pranjal2110 (#23).
+- **Governance says what the chat rail is trusted for, and what it is not.** `docs/GOVERNANCE.md` has a new section on the chat rail: what it is, and what it is not trusted for. Thanks @Beehtrix (#22, item 3 of #10).
+- The failure-mode catalog now lists sixteen entries (A-P); the README count matches.
 ## v0.5.3 - 2026-12-05
 
 - When `machines.json` lists machines, unknown machine names are rejected on the bus and names are canonicalized by case (if the `machines.json` lookup stalls past the preflight timeout, `bus_send.py` prints a warning and sends without validating the name; an empty, missing or unreadable registry keeps the name as typed) (#18, fixes #15), and the consensus script now warns when no machine can be the leader (#20, fixes #16). Thanks @Beehtrix.
