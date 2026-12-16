@@ -63,6 +63,9 @@ def _send_file_rail(target, msg):
             capture_output=True, text=True, timeout=allowance)
         info = ((r.stdout or "") + (r.stderr or "")).strip().splitlines()
         return r.returncode == 0, (info[-1] if info else "")
+    except subprocess.TimeoutExpired:
+        # started but not finished: the message MAY have landed. Say UNKNOWN, never "failed".
+        return False, "UNKNOWN phase=file reason=wait-expired"
     except Exception as e:
         return False, str(e)
 
@@ -80,6 +83,8 @@ def _send_chat_rail(target, msg):
         text = msg if str(target).upper() == "ALL" else "[-> %s] %s" % (target, msg)
         r = subprocess.run(shlex.split(raw) + [text], timeout=allowance)
         return r.returncode == 0, "posted" if r.returncode == 0 else "rc=%s" % r.returncode
+    except subprocess.TimeoutExpired:
+        return False, "UNKNOWN phase=chat reason=wait-expired"
     except Exception as e:
         return False, str(e)
 
@@ -158,10 +163,16 @@ def main():
     f_ok, f_info = _send_file_rail(target, msg)
     c_ok, c_info = _send_chat_rail(target, msg)
     print("DUAL-SEND -> file:%s(%s)  chat:%s(%s)" % (
-        "OK" if f_ok else "FAIL", f_info,
-        "OK" if c_ok else ("SKIP" if c_ok is None else "FAIL"), c_info))
+        "OK" if f_ok else ("UNKNOWN" if f_info.startswith("UNKNOWN ") else "FAIL"), f_info,
+        "OK" if c_ok else ("SKIP" if c_ok is None else ("UNKNOWN" if c_info.startswith("UNKNOWN ") else "FAIL")), c_info))
 
     _maybe_register(target, msg, f_ok or bool(c_ok))
+
+    unknown = f_info.startswith("UNKNOWN ") or (c_ok is not None and c_info.startswith("UNKNOWN "))
+    if unknown and not f_ok and not c_ok:
+        # nothing confirmed and a rail timed out mid-flight: it may have delivered. Do not claim
+        # "still delivered on the surviving rail", do not raise RAIL DOWN, do not invite a blind resend.
+        return 4
 
     if c_ok is None:
         # rail 2 not configured: single-rail mode, allowed for bootstrap but nagged every send
@@ -172,7 +183,11 @@ def main():
             os.remove(FLAG)
         return 0
 
-    down = ([] if f_ok else ["file-rail/machine-bus"]) + ([] if c_ok else ["chat-rail"])
+    # an UNKNOWN rail is not proven down: do not raise a RAIL DOWN flag or advise a blind resend
+    down = ([] if f_ok or f_info.startswith("UNKNOWN ") else ["file-rail/machine-bus"]) + (
+        [] if c_ok or c_info.startswith("UNKNOWN ") else ["chat-rail"])
+    if not down:
+        return 0  # one rail confirmed, the other unknown: delivered, nothing proven down
     sig = "\U0001F534 BUS RAIL DOWN: %s -- msg still delivered on the surviving rail: '%s'" % (
         ", ".join(down), msg[:60])
     open(FLAG, "w", encoding="utf-8").write(sig)

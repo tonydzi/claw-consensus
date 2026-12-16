@@ -993,6 +993,47 @@ class TestBusSendTotalBudget(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(info, "bus-deadline-spent")
 
+    def test_rail_timeout_after_start_is_unknown_not_failed(self):
+        """A rail that started and then hit its wait cap may have delivered: say UNKNOWN."""
+        self.bs._BUS_DEADLINE = None
+
+        def boom(*a, **k):
+            raise self.bs.subprocess.TimeoutExpired("x", 1)
+        real = self.bs.subprocess.run
+        self.bs.subprocess.run = boom
+        try:
+            os.environ["BUS_RAIL2_CMD"] = "true"
+            ok, info = self.bs._send_file_rail("ALL", "x")
+            ok2, info2 = self.bs._send_chat_rail("ALL", "x")
+        finally:
+            self.bs.subprocess.run = real
+            os.environ.pop("BUS_RAIL2_CMD", None)
+        self.assertFalse(ok)
+        self.assertTrue(info.startswith("UNKNOWN "))
+        self.assertFalse(ok2)
+        self.assertTrue(info2.startswith("UNKNOWN "))
+
+    def test_unknown_rail_exit_codes(self):
+        """main(): nothing confirmed + an UNKNOWN rail -> 4 (never 3, no RAIL DOWN claim);
+        one rail confirmed + the other UNKNOWN -> 0."""
+        bs = self.bs
+        bs._BUS_DEADLINE = None
+        saved = (bs._send_file_rail, bs._send_chat_rail, bs._maybe_register, sys.argv)
+        bs._maybe_register = lambda *a, **k: None
+        try:
+            cases = [
+                ((False, "UNKNOWN phase=file reason=wait-expired"), (None, "not configured"), 4),
+                ((False, "UNKNOWN phase=file reason=wait-expired"), (False, "rc=1"), 4),
+                ((True, "ok"), (False, "UNKNOWN phase=chat reason=wait-expired"), 0),
+            ]
+            for f, c, want in cases:
+                bs._send_file_rail = lambda t, m, f=f: f
+                bs._send_chat_rail = lambda t, m, c=c: c
+                sys.argv = ["bus_send.py", "ALL", "x"]
+                self.assertEqual(bs.main(), want, (f, c))
+        finally:
+            bs._send_file_rail, bs._send_chat_rail, bs._maybe_register, sys.argv = saved
+
 
 if __name__ == "__main__":
     print("engine under test: %s" % ENGINE)
