@@ -7,6 +7,8 @@ tied to the work.) Format: what shipped, in plain words.
 
 ## Unreleased
 
+## v0.5.5 - 2026-12-20
+
 - **`bus_send.py`: a rail that timed out after it started is `UNKNOWN`, not `FAIL`.** The message may have landed before the wait cap hit, so the summary line now says `UNKNOWN`, no `BUS RAIL DOWN` flag is raised for it, and the exit code is 4 ("check the receiver before re-sending") instead of a blind-resend invitation. A rail that never started because the total budget was spent is still a plain failure. Regression test added.
 
 
