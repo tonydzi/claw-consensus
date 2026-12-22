@@ -7,6 +7,8 @@ tied to the work.) Format: what shipped, in plain words.
 
 ## Unreleased
 
+- **CI now runs on every push to `main` and every pull request.** The only workflow so far fired on `fleet/**` alone, so ordinary code and docs changes got no check. The new `ci` workflow compiles every Python file, parses every JSON and YAML file, runs the `reference/_test_*.py` suites and runs `demo/demo.py` end to end. Offline, stdlib only.
+
 ## v0.5.5 - 2026-12-20
 
 - **`bus_send.py`: a rail that timed out after it started is `UNKNOWN`, not `FAIL`.** The message may have landed before the wait cap hit, so the summary line now says `UNKNOWN`, no `BUS RAIL DOWN` flag is raised for it, and the exit code is 4 ("check the receiver before re-sending") instead of a blind-resend invitation. A rail that never started because the total budget was spent is still a plain failure. Regression test added.
