@@ -1,0 +1,89 @@
+name: ci
+
+# Runs on every push to main and on every pull request, with no path filter, so a change to
+# code, docs, data or workflows always gets a check. Everything here is offline: stdlib Python
+# plus the Ruby that ships on the runner (used only to parse YAML). No secrets, no network calls,
+# no third-party packages.
+#
+# The fleet member-card rules live in fleet-validate.yml and are not repeated here.
+#
+# Same limit as fleet-validate.yml: a pull request that edits a test or this workflow runs its
+# own version of it, so green on such a pull request is not a merge criterion by itself.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Every Python file compiles
+        run: |
+          set -eu
+          git ls-files -z '*.py' | xargs -0 python3 -m py_compile
+          echo "OK: $(git ls-files '*.py' | wc -l | tr -d ' ') Python files compile"
+
+      - name: Every JSON file parses
+        run: |
+          set -eu
+          python3 - <<'PY'
+          import json, subprocess, sys
+          files = subprocess.run(["git", "ls-files", "-z", "*.json"], check=True,
+                                 capture_output=True).stdout.decode().split("\0")
+          files = [f for f in files if f]
+          bad = 0
+          for f in files:
+              try:
+                  with open(f, encoding="utf-8") as fh:
+                      json.load(fh)
+              except Exception as e:
+                  bad += 1
+                  print("FAIL: %s: %s" % (f, e))
+          print("%d JSON files, %d invalid" % (len(files), bad))
+          sys.exit(1 if bad or not files else 0)
+          PY
+
+      - name: Every YAML file parses
+        run: |
+          set -eu
+          git ls-files -z '*.yml' '*.yaml' '*.cff' | xargs -0 ruby -ryaml -e '
+            bad = 0
+            ARGV.each do |f|
+              begin
+                YAML.parse_file(f)
+              rescue StandardError => e
+                bad += 1
+                puts "FAIL: #{f}: #{e.message}"
+              end
+            end
+            puts "#{ARGV.size} YAML files, #{bad} invalid"
+            exit(bad.zero? && !ARGV.empty? ? 0 : 1)
+          '
+
+      - name: Reference test suites
+        run: |
+          set -eu
+          for t in reference/_test_*.py; do
+            echo "::group::$t"
+            python3 "$t"
+            echo "::endgroup::"
+          done
+
+      - name: Demo runs end to end
+        run: python3 demo/demo.py
